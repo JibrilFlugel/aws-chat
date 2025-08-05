@@ -1,6 +1,9 @@
-# Compiled JavaScript files
-*.js
+# Compiled JavaScript files (exclude lambda source files)
 *.d.ts
+# Exclude compiled JS but keep lambda source files
+bin/*.js
+lib/*.js
+!lambda/**/*.js
 
 # Dependencies
 node_modules/
