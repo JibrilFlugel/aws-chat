@@ -80,7 +80,30 @@ export class BackendStack extends Stack {
       },
     });
 
-    lambdaIngestionJob.addEventSource(s3PutEventSource);
+    // Preprocessing Lambda 
+    const lambdaPreprocess = new NodejsFunction(this, "PreprocessPDF", {
+      runtime: Runtime.NODEJS_20_X,
+      entry: join(__dirname, "../lambda/preprocess/index.js"),
+      functionName: `pdf-preprocess`,
+      timeout: Duration.minutes(5),
+      environment: {
+        BUCKET_NAME: docsBucket.bucketName,
+      },
+    });
+
+    // Preprocess Lambda triggers first on PDF upload
+    lambdaPreprocess.addEventSource(s3PutEventSource);
+    
+    // Grant S3 permissions to preprocessing Lambda
+    docsBucket.grantReadWrite(lambdaPreprocess);
+
+    // Ingestion Lambda triggers on metadata file creation
+    const metadataEventSource = new S3EventSource(docsBucket, {
+      events: [s3.EventType.OBJECT_CREATED_PUT],
+      filters: [{ suffix: '.metadata.json' }],
+    });
+    
+    lambdaIngestionJob.addEventSource(metadataEventSource);
 
     lambdaIngestionJob.addToRolePolicy(
       new iam.PolicyStatement({
@@ -88,6 +111,9 @@ export class BackendStack extends Stack {
         resources: [knowledgeBase.knowledgeBaseArn, docsBucket.bucketArn],
       })
     );
+
+    // Grant S3 permissions to ingestion Lambda
+    docsBucket.grantRead(lambdaIngestionJob);
 
     const apiGateway = new apigw.RestApi(this, "rag", {
       description: "API for RAG",
@@ -121,6 +147,9 @@ export class BackendStack extends Stack {
         resources: ["*"],
       })
     );
+
+    // Grant S3 read access for metadata retrieval
+    docsBucket.grantRead(lambdaQuery);
 
     apiGateway.root
       .addResource("docs")
