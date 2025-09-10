@@ -62,9 +62,7 @@ export class BackendStack extends Stack {
       chunkingStrategy: bedrock.ChunkingStrategy.DEFAULT,
     });
 
-    const s3PutEventSource = new S3EventSource(docsBucket, {
-      events: [s3.EventType.OBJECT_CREATED_PUT],
-    });
+
 
     //Ingest Lambda
 
@@ -91,19 +89,21 @@ export class BackendStack extends Stack {
       },
     });
 
-    // Preprocess Lambda triggers first on PDF upload
-    lambdaPreprocess.addEventSource(s3PutEventSource);
+    // Preprocess Lambda triggers on PDF upload only (for hyperlink extraction)
+    const pdfEventSource = new S3EventSource(docsBucket, {
+      events: [s3.EventType.OBJECT_CREATED_PUT],
+      filters: [{ suffix: '.pdf' }],
+    });
+    lambdaPreprocess.addEventSource(pdfEventSource);
     
     // Grant S3 permissions to preprocessing Lambda
     docsBucket.grantReadWrite(lambdaPreprocess);
 
-    // Ingestion Lambda triggers on metadata file creation
-    const metadataEventSource = new S3EventSource(docsBucket, {
+    // Ingestion Lambda triggers on all document types
+    const s3PutEventSource = new S3EventSource(docsBucket, {
       events: [s3.EventType.OBJECT_CREATED_PUT],
-      filters: [{ suffix: '.metadata.json' }],
     });
-    
-    lambdaIngestionJob.addEventSource(metadataEventSource);
+    lambdaIngestionJob.addEventSource(s3PutEventSource);
 
     lambdaIngestionJob.addToRolePolicy(
       new iam.PolicyStatement({
